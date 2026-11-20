@@ -1,0 +1,32 @@
+name: Publish to PyPI
+
+# Trusted publishing (OIDC): no API tokens. Configure once at
+# https://pypi.org/manage/account/publishing/ :
+#   PyPI project name: bigbrain-memory
+#   owner: corbybender   repo: bigbrain-memory   workflow: pypi.yml   environment: pypi
+# Then pushing a v* tag builds and publishes.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  id-token: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tooling
+        run: pip install build twine
+      - name: Build sdist + wheel
+        run: python -m build
+      - name: Check metadata
+        run: twine check dist/*
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
