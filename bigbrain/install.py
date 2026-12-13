@@ -279,10 +279,30 @@ def install(root: Path, force: bool = False) -> InstallReport:
     try:
         from . import knowledge
         facts = knowledge.index(root, progress=lambda message: report.add(f"[BigBrain] {message}"))
-        report.add(f"[+] Derived {facts['facts']} knowledge facts from {facts['files']} file(s)"
-                   f"{' (semantic search on)' if facts.get('semantic') else ''}")
+        report.add(f"[+] Derived {facts['facts']} knowledge facts from {facts['files']} file(s)")
+        if facts.get("semantic"):
+            report.add("[+] Semantic search: ON (sentence-transformers was already available; the "
+                       "embedding model downloads on first use).")
+        else:
+            report.add("[=] Semantic search: off (keyword-only). It stays optional and nothing is "
+                       "broken; it turns on automatically if you later add it.")
+            reason = facts.get("semantic_reason")
+            if reason:
+                report.add(f"    ({reason})")
     except Exception as exc:  # noqa: BLE001 - knowledge is additive; never block install
         report.add(f"[!] Knowledge index skipped: {exc}")
+
+    # `ask` needs a local model CLI (BigBrain holds no API key). Detect it up front.
+    try:
+        from . import llm
+        command = llm.resolve_command(root)
+    except Exception:  # noqa: BLE001
+        command = None
+    if command:
+        report.add(f"[+] `ask` is ready (found {' '.join(command)})")
+    else:
+        report.add("[=] `ask` needs a local model CLI; set `llm_command` in .bigbrain/config.yml "
+                   "(e.g. `llm_command: \"ollama run qwen2.5-coder:7b\"`). Everything else works without it.")
 
     report.add("")
     report.add("BigBrain is installed. Any AI agent that can run shell commands can now use it via")

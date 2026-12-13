@@ -593,10 +593,16 @@ class BM25:
 
 
 class _NoEncoder:
-    """Stand-in while sentence-transformers is unavailable: semantic search is off."""
+    """Stand-in while semantic search is unavailable: every call yields None.
 
-    model = None
-    query_prefix = ""
+    Carries the human reason so the install report and `knowledge-index` can tell
+    the user exactly why meaning-based search is not active.
+    """
+
+    def __init__(self, reason="sentence-transformers is not installed"):
+        self.model = None
+        self.query_prefix = ""
+        self.reason = reason
 
     def __call__(self, texts: List[str]):
         return None
@@ -621,18 +627,30 @@ _ENCODER: Optional[Callable[[List[str]], Any]] = None
 
 
 def _load_encoder():
-    """Cached texts -> row-normalised matrix callable with `.model` (None = lexical only)."""
+    """Cached texts -> row-normalised matrix callable, or a stand-in that says why not.
+
+    Detection happens here, at runtime, so semantic search turns on automatically
+    when the optional dependency is already present, and stays keyword-only (with a
+    clear reason) when it is not. No configuration is required either way.
+    """
     global _ENCODER
     if _ENCODER is None:
         try:
-            from sentence_transformers import SentenceTransformer
-            name = os.environ.get("BIGBRAIN_EMBED_MODEL", DEFAULT_EMBED_MODEL)
-            # BGE v1.5 "en" models are trained with this prefix on retrieval queries.
-            prefix = ("Represent this sentence for searching relevant passages: "
-                      if "bge" in name.lower() and "v1.5" in name.lower() and "m3" not in name.lower() else "")
-            _ENCODER = _TransformerEncoder(SentenceTransformer(name), name, prefix)
-        except Exception:  # noqa: BLE001 - optional dependency; any failure means lexical-only
-            _ENCODER = _NoEncoder()
+            import sentence_transformers  # noqa: F401  - present and importable?
+        except Exception:  # noqa: BLE001
+            _ENCODER = _NoEncoder("sentence-transformers is not installed; "
+                                  "install 'bigbrain-memory[semantic]' (CPU-only, ~300 MB) for meaning-based search")
+        else:
+            try:
+                from sentence_transformers import SentenceTransformer
+                name = os.environ.get("BIGBRAIN_EMBED_MODEL", DEFAULT_EMBED_MODEL)
+                # BGE v1.5 "en" models are trained with this prefix on retrieval queries.
+                prefix = ("Represent this sentence for searching relevant passages: "
+                          if "bge" in name.lower() and "v1.5" in name.lower() and "m3" not in name.lower() else "")
+                _ENCODER = _TransformerEncoder(SentenceTransformer(name), name, prefix)
+            except Exception:  # noqa: BLE001 - e.g. the model is not downloaded yet and there is no network
+                _ENCODER = _NoEncoder("sentence-transformers is installed, but the embedding model "
+                                      "could not be loaded (it downloads on first use and needs network)")
     return _ENCODER
 
 
@@ -792,7 +810,7 @@ def _sync_embeddings(cache: Path, index: _Index, meta: Dict[str, Any], wanted: b
         return report
     encoder = _load_encoder()
     if encoder.model is None:
-        return dict(report, semantic_reason="sentence-transformers is not installed")
+        return dict(report, semantic_reason=getattr(encoder, "reason", "semantic search unavailable"))
     if meta.get("emb_for") == meta["facts"] and meta.get("embed_model") in (None, encoder.model):
         return dict(report, semantic=meta.get("embedded", 0) > 0, embedded=meta.get("embedded", 0),
                     embed_model=encoder.model)
@@ -900,8 +918,10 @@ def index(root: Optional[Path] = None, rebuild: bool = False, semantic: Optional
         report = {"facts": meta["count"], "units": len(current.facts), "by_kind": meta["by_kind"],
                   "files": len(inputs), "status": "fresh" if fresh else "rebuilt",
                   "updated": meta.get("updated"), "facts_hash": meta["facts"]}
-        report.update(_sync_embeddings(cache, current, meta, cfg["semantic"] if semantic is None else semantic,
-                                       tell))
+        wanted = cfg["semantic"] if semantic is None else semantic
+        if os.environ.get("BIGBRAIN_SEMANTIC") == "0":
+            wanted = False                      # escape hatch: force keyword-only, e.g. offline/CI
+        report.update(_sync_embeddings(cache, current, meta, wanted, tell))
         return report
 
 

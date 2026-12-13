@@ -355,14 +355,17 @@ bigbrain knowledge-add docs/my_notes.txt                    # import a document 
   never become facts.
 - **Deterministic first.** Extraction is parsing only (no model calls). Keyword
   (BM25) search always works with no extra dependencies.
-- **Opt-in semantic search.** `pip install "bigbrain-memory[semantic]"` fuses an
+- **Opt-in semantic search, auto-detected.** `pip install "bigbrain-memory[semantic]"`
+  fuses an
   embedding model's ranking with the keyword ranking, which is what lets a question
   phrased in different words than the docs still find its fact. Results carry a
   `similarity` (0–1); below about 0.7 the project probably does not contain the
   answer. On the Wells project this holds measured parity with a purpose-built
   retrieval pipeline (README answer in top-5: 85% with, 80% keyword-only).
-  **Read the section below before installing it** — the default pulls a large CUDA
-  stack you almost certainly do not need.
+  It turns on automatically the moment `sentence-transformers` is available in the
+  same Python environment as `bigbrain` — no config — and stays keyword-only otherwise.
+  `bigbrain install` tells you which mode you got. **Read the section below before
+  installing it** — the default pulls a large CUDA stack you almost certainly do not need.
 
 ### Installing the semantic extra (optional, and how big it really is)
 

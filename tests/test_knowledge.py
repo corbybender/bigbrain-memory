@@ -516,7 +516,21 @@ class CliTests(KnowledgeCase):
 
 
 class AutomaticTests(unittest.TestCase):
-    """The lobe must be automatic: install derives it, and re-indexing a repo refreshes it."""
+    """The lobe must be automatic: install derives it, and re-indexing a repo refreshes it.
+
+    The encoder is pinned here (no real sentence-transformers), so install's
+    "semantic search ON/OFF" report is deterministic on every machine.
+    """
+
+    def setUp(self):
+        self._saved = (knowledge._ENCODER, dict(knowledge._INDEX_CACHE))
+        knowledge._ENCODER = knowledge._NoEncoder()
+        knowledge._INDEX_CACHE.clear()
+
+    def tearDown(self):
+        knowledge._ENCODER, cache = self._saved
+        knowledge._INDEX_CACHE.clear()
+        knowledge._INDEX_CACHE.update(cache)
 
     def git(self, root):
         for args in (["init", "-q"], ["config", "user.email", "t@e.invalid"], ["config", "user.name", "T"]):
@@ -527,11 +541,23 @@ class AutomaticTests(unittest.TestCase):
             root = Path(directory)
             (root / "app.py").write_text('def run(command: str, timeout: int = 30) -> str:\n    """Run it."""\n    return command\n', encoding="utf-8")
             report = install.install(root)
-            self.assertTrue(any("knowledge facts" in line for line in report.lines), report.lines)
+            lines = "\n".join(report.lines)
+            self.assertIn("knowledge facts", lines)
+            self.assertIn("Semantic search: off", lines)            # not installed -> optional, keyword-only
+            self.assertIn("`ask`", lines)                           # the other runtime dependency is reported too
             cache = root / ".bigbrain" / "cache"
             self.assertTrue((cache / knowledge.FACTS_FILE).exists())
             self.assertTrue(any("Parameters: command, timeout=30" in hit["text"]
                                 for hit in knowledge.search(root, "run command", top_n=2)))
+
+    @unittest.skipIf(np is None, "numpy is not installed (it arrives with the semantic extra)")
+    def test_install_detects_semantic_when_already_present(self):
+        knowledge._ENCODER = FakeEncoder()
+        with tempfile.TemporaryDirectory(prefix="bbauto_") as directory:
+            root = Path(directory)
+            (root / "app.py").write_text('def run(command: str, timeout: int = 30) -> str:\n    """Run a shell command inside the sandbox."""\n    return command\n', encoding="utf-8")
+            report = install.install(root)
+            self.assertIn("Semantic search: ON", "\n".join(report.lines))
 
     def test_source_refresh_also_refreshes_knowledge(self):
         with tempfile.TemporaryDirectory(prefix="bbauto_") as directory:
@@ -577,10 +603,16 @@ class McpTests(KnowledgeCase):
 
 
 def knowledge_env():
-    """The stub LLM is addressed by an absolute path; the child only needs this package."""
+    """The stub LLM is addressed by an absolute path; the child only needs this package.
+
+    Semantic search is forced off so the subprocess never touches a real embedding model
+    (which may or may not be installed and would need a network download): the MCP contract
+    under test is keyword retrieval + grounded ask, not the optional semantic layer.
+    """
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env.pop("BIGBRAIN_EMBED_MODEL", None)
+    env["BIGBRAIN_SEMANTIC"] = "0"
     return env
 
 
