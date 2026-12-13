@@ -77,3 +77,10 @@ Fix installed locally as 1.1.1. Stopped only verified original source-status wor
 ### Details
 Version 1.1.1 fix pushed in f90716030c6123ac8938a3e2326546af8ef26aea. All four Windows/Linux Python 3.9/3.13 CI jobs passed memory tests, 29 source tests, retrieval benchmark and 1000-file scale smoke check: https://github.com/corbybender/bigbrain-memory/actions/runs/42857609626. Current user's source index completed for 16665 files; follow-up refresh reports zero updates and no errors. Repeated SHA-256 verification found all 14 existing project memory/log Markdown files unchanged. CLI installation upgraded locally; already-running MCP hosts still require reconnection for the new implementation.
 ---
+
+## [2026-12-13T17:55:35Z] - TYPE: DECISION
+- TARGET: architecture
+- SUMMARY: Knowledge lobes (1.2): derived project facts, keyword+semantic search, grounded ask
+### Details
+New module bigbrain/knowledge.py and CLI knowledge-index/knowledge-search/ask/knowledge-add plus MCP tools search_knowledge/ask_knowledge. Facts (one function card per function: docstring, parameters, defaults, return type; one passage per doc bullet/table row) are derived from the working tree into a gitignored .bigbrain/cache/, refreshed automatically. Keyword (BM25, stopword-aware) always works; the optional [semantic] extra fuses an embedding model by reciprocal-rank. ask grounds a local model (llm_command) in facts+memory and declines off-project questions via identifiers or embedding similarity. Measured on Wells: README answer in top-5 85% hybrid / 80% keyword; asked-function recall 94%; gate passes 98.9% of project questions and 0.6-19.9% of off-domain sets. Design/measurements: docs/LOBE_INTEGRATION.md.
+---

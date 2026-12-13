@@ -143,15 +143,20 @@ TOOLS.extend([
          "path": {"type": "string"},
          "start_line": {"type": "integer", "minimum": 1, "maximum": 10000000, "default": 1},
          "max_lines": {"type": "integer", "minimum": 1, "maximum": 200, "default": 80}}, "required": ["path"]}},
-    {"name": "search_knowledge", "description": "Ranked retrieval over derived project facts (function signatures, defaults, return types, documentation passages). Fuses lexical search with optional semantic embeddings when sentence-transformers is installed. Facts are derived from the working tree into .bigbrain/cache/ and are disposable. Use for 'how does X work / what are the params of Y' questions about the code itself.",
+    {"name": "search_knowledge",
+     "description": "Facts derived from THIS project's own code and documentation: one card per function or method (what it does, its parameters, defaults and return type) and one passage per documentation bullet or table row. Keyword and semantic ranking are fused; results carry a 0-1 `similarity` when semantic search is installed. Use for questions about this project's functions, classes, settings and documented behaviour. Not for general programming questions, and not for decisions or intent (use the memory tools). Refreshes automatically; no model is called.",
      "parameters": {"type": "object", "properties": {
          "query": {"type": "string", "minLength": 1, "maxLength": 2000},
          "top_n": {"type": "integer", "minimum": 1, "maximum": 50, "default": 8},
-         "semantic": {"type": "boolean", "default": True}}, "required": ["query"]}},
-    {"name": "ask_knowledge", "description": "Answer a question grounded in the project's facts and memory, using the configured LLM CLI (see .bigbrain/config.yml llm_command). Returns an error if no LLM CLI is configured; BigBrain itself holds no API key.",
+         "semantic": {"type": "boolean", "default": True}},
+      "required": ["query"]}},
+    {"name": "ask_knowledge",
+     "description": "Answer a question about THIS project from its facts and memory, through the LLM CLI configured in .bigbrain/config.yml (`llm_command`), and list the sources used. The answer is grounded: the model is told to say so when the material does not contain it. With `gate` (default) a question that names nothing of the project and is not close to any fact is declined without a model call. BigBrain itself never holds an API key.",
      "parameters": {"type": "object", "properties": {
-         "question": {"type": "string", "minLength": 1},
-         "top_n": {"type": "integer", "minimum": 1, "maximum": 20, "default": 6}}, "required": ["question"]}},
+         "question": {"type": "string", "minLength": 1, "maxLength": 2000},
+         "top_n": {"type": "integer", "minimum": 1, "maximum": 20, "default": 6},
+         "gate": {"type": "boolean", "default": True}},
+      "required": ["question"]}},
 ])
 
 
@@ -176,8 +181,10 @@ the optional source index is a disposable local cache.
 | Find a file by exact word/phrase | `{cli_name} grep <term>` |
 | Find a file by rough description (unknown wording) | `{cli_name} search <query>` |
 | Search current source and docs | `{cli_name} source-search "query"` |
-| Rebuild/query derived project facts (signatures, defaults, docs) | `{cli_name} knowledge-index [--rebuild]` / `{cli_name} knowledge-search "query"` |
-| Answer a question from facts + memory via the local model | `{cli_name} ask "question"` |
+| Find this project's own facts (what a function does, its parameters and defaults, documented settings) | `{cli_name} knowledge-search "query"` |
+| Answer a question from those facts + memory through the local model | `{cli_name} ask "question"` |
+| Import a file of passages (JSON lines / Markdown / text) as facts | `{cli_name} knowledge-add <file> [--field text]` |
+| Discard and re-derive the knowledge cache | `{cli_name} knowledge-index --rebuild` |
 | Browse indexed source files | `{cli_name} source-files --prefix <directory/>` |
 | Read bounded source lines | `{cli_name} source-read <relative-path> --start-line 1 --max-lines 80` |
 | Check source scope, errors and freshness | `{cli_name} source-status` |
@@ -199,5 +206,7 @@ Rules:
 - `{cli_name} compile` alone is deterministic and needs no API key/model access — it's always safe to run. `--llm` is an opt-in upgrade that asks a configured LLM CLI (see `.bigbrain/config.yml`) to properly merge/dedupe each file instead of appending; it never loses data, since any file where the LLM call fails or looks malformed is compiled deterministically instead.
 - A git pre-commit hook and (for Claude Code) SessionStart/SessionEnd/PreCompact hooks already call `{cli_name} index`/`{cli_name} compile` automatically — you generally don't need to remember to compile yourself, but do it explicitly after a big milestone.
 - If a host-native BigBrain MCP tool (`read_index`, `read_memory_file`, `append_transaction_log`, `compile_memory`, `search_memory`, `grep_memory`, `search_knowledge`, `ask_knowledge`) is available, prefer it over the shell commands above — they are equivalent.
-- Knowledge facts (`knowledge-index` / `search_knowledge`) are derived from the working tree into a disposable `.bigbrain/cache/` and answer "what does X do / what are the params of Y" questions about the code and docs. Semantic search needs `pip install sentence-transformers`; without it, lexical search still works. `ask` needs a local model CLI configured in `.bigbrain/config.yml` (`llm_command`).
+- Knowledge facts (`knowledge-search` / `search_knowledge`) are derived from the working tree into a disposable `.bigbrain/cache/` and refreshed automatically on every call, so they always describe the current code. Use them for "what does X do", "what are the parameters/defaults of Y" and documented settings; use the memory tools for decisions and intent, and answer general programming questions yourself. Results carry a `similarity` (0-1); below about 0.7 the project probably does not contain the answer.
+- Prefer `ask_knowledge` / `{cli_name} ask` when you need an answer rather than raw facts: it puts the facts in front of the local model named by `llm_command` in `.bigbrain/config.yml` and cites its sources. It declines questions that are not about this project (pass `gate=false` to force an answer) and needs no API key.
+- Meaning-based (semantic) search needs the optional extra: `pip install "bigbrain-memory[semantic]"`. Without it, search is keyword-only and still works. To add notes or an existing document chunk store as facts: `{cli_name} knowledge-add <file>`.
 <!-- END BIGBRAIN -->"""

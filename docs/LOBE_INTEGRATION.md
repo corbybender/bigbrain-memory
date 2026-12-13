@@ -67,58 +67,68 @@ Two new things, neither touching the memory store:
 4. **Facts are disposable.** `knowledge-index --rebuild` must be able to throw away the
    cache and recompute. Like the source index, not like memory.
 
-## 5. Current status (what is done / verified)
+## 5. What it is now (after the second iteration)
 
-- [x] `bigbrain/knowledge.py` written and compiling.
-- [x] `knowledge-index` works (176 facts from the BigBrain repo, deterministic path).
-- [x] `knowledge-search` returns ranked facts.
-- [x] `ask` returns a clean error when the LLM CLI fails.
-- [x] `tests/test_knowledge.py` — 5 tests, all passing (extraction, doc passages,
-  index→search round-trip, deterministic fallback, ask-requires-llm).
-- [x] Semantic path verified end-to-end under a venv with `sentence-transformers`:
-  `index` reports `embeddings: True` and a paraphrase query returns the right facts.
-- [x] MCP tools `search_knowledge` and `ask_knowledge` added and smoke-tested.
-- [x] `knowledge.identifiers()` added (the model-free router primitive).
-- [x] README "Knowledge lobes" section added; command table updated.
-- [ ] **Router not yet *wired* into `ask`.** `identifiers()` exists; the gate
-  ("answer only if the question names a project identifier") is not yet applied.
+The design changed substantially from the first handoff, on the strength of
+measurements on a real repository (a copy of Wells, 75 Python files + README):
 
-## 6. Remaining work (ordered)
+- **Function cards.** A function's separate facts (what it does, parameters, defaults,
+  return type) are retrieved as ONE unit, e.g.
+  `` `bigbrain.core.compile_memory`: Parses log.md, reconciles memory/*.md files,
+  rebuilds INDEX.md. Parameters: root=None, reason='manual', use_llm=False,
+  llm_timeout=120. Returns Dict[str, Any].``
+- **Docstrings are facts too** (`kind="doc"`), so "what does X do" is answerable; the
+  first *sentence* is used, joined across line wraps.
+- **Bullets and table rows are individual passages**, with their heading prefixed and
+  wrapped continuation lines attached; prose is split at sentence ends, never
+  mid-sentence; HTML is stripped but ``<placeholders>`` survive.
+- **Reciprocal-rank fusion** of BM25 and the embedding ranking, candidate pool 50.
+  Stopwords never vote in BM25 (a rare short word like "do" used to outrank the real
+  terms).
+- **The gate** for `ask` is: a question passes if it names a project identifier, or its
+  best fact is within `gate_similarity` (default 0.70, calibrated on
+  bge-small-en-v1.5); otherwise it is declined without a model call. "auto" leaves the
+  semantic gate off for other embedding models.
+- **No Git required.** Fact discovery uses the source index's exclusion/privacy rules
+  with a plain filesystem walk; virtualenvs (any dir with `pyvenv.cfg`) are skipped.
+- **Incremental embeddings** keyed by fact text, so edits re-embed only what changed.
 
-1. **Wire the identifier router** into `ask` (and/or a `knowledge-search --require-id`
-   flag): use `knowledge.identifiers()` to decide in-domain vs. out-of-domain, so `ask`
-   can answer "not about this project" instead of hallucinating. (Primitive exists.)
-2. **Packaging/deps.** Decide whether `sentence-transformers` becomes an optional extra
-   (e.g. `pip install bigbrain-memory[semantic]`) vs. a documented manual install.
-   Currently it is documented as a manual install only.
-3. **Release.** Bump version in `pyproject.toml`, tag, and let the existing PyPI
-   trusted-publish workflow ship it.
-4. (Nice-to-have) Evaluate `ask` quality on a real repo and add the number to the README.
+### Measured on Wells (hybrid retrieval, final design)
 
-## 7. How to verify the whole thing, fresh
+| design | README answer in top 5 | asked function in top 5 |
+|---|---|---|
+| separate facts, no docstrings (first pass) | 84.9% | 95.8% |
+| **function cards + docstrings (shipped)** | **85.3%** | 94.2% |
 
-```bash
-cd <some python project>            # any repo with typed Python functions
-pip install sentence-transformers   # optional, enables semantic search
-bigbrain knowledge-index            # builds .bigbrain/cache/knowledge.jsonl (+ embeddings)
-bigbrain knowledge-search "what is the default timeout"
-bigbrain ask "how do I run a shell command in a sandbox"   # needs a working llm_command
-```
+Gate (identifier OR similarity >= 0.70), 269 in-domain questions vs off-domain sets:
 
-Expected: `knowledge-search` returns fact lines with `[params]` / `[default]` / `[return]` /
-`[passage]` kinds and file:line. `ask` returns a grounded answer when `llm_command` is set
-in `.bigbrain/config.yml` (e.g. `llm_command: "claude -p"`).
+| set | pass rate |
+|---|---|
+| project questions | 98.9% |
+| HumanEval problems | 0.6% |
+| MBPP problems | 2.0% |
+| general coding prompts | 11.1% |
+| questions about another package | 19.9% |
 
-## 8. Key file locations
+The identifier rule alone passes 94.8% in-domain and 0.6/0.2/7.9/1.5% off-domain.
 
-- `bigbrain/knowledge.py` — the whole lobe (extract / index / search / ask).
-- `bigbrain/cli.py` — `knowledge-index`, `knowledge-search`, `ask` + `_cmd_knowledge`.
-- `.bigbrain/cache/` — derived facts + embeddings (gitignored, disposable).
-- `plan.md` — BigBrain's core principles (read before changing anything).
+## 6. Verified state
 
-## 9. The honest framing (so it isn't oversold)
+- `tests/test_knowledge.py` — 32 unittest cases, all passing, runnable with no Git, no
+  optional dependencies and no model (semantic logic is exercised through a fake
+  embedder, needing only numpy). Covers extraction, passages, cards, cache refresh and
+  hand-edited-cache recovery, exclusions, config, imports, the gate, grounded ask, CLI
+  and MCP over stdio.
+- `benchmarks/knowledge_retrieval.py` — deterministic retrieval smoke benchmark.
+- CI runs the new test module and benchmark on Ubuntu and Windows, Python 3.9 and 3.13.
+- MCP tools `search_knowledge` and `ask_knowledge`; CLI `knowledge-index`,
+  `knowledge-search`, `ask`, `knowledge-add`; config under `knowledge:` in
+  `.bigbrain/config.yml`; `[semantic]` extra in `pyproject.toml`; version 1.2.0.
 
-This is a **knowledge / retrieval** upgrade, not a "small model becomes a big model"
-breakthrough. It makes a local model *know a project* for free. It does not make a small
-model *reason or code* at frontier quality — that is the model's own ability, and the
-Sparky measurements were explicit about it. Keep that framing in any README text.
+## 7. What is left for a release
+
+1. Tag `v1.2.0` and push: the trusted-publishing workflow publishes to PyPI on `v*` tags.
+2. (Optional) an end-to-end `ask` quality number on a real repo with an actual local
+   model, for the README. Not done in the measured pass; the retrieval numbers above are
+   the current evidence.
+3. (Optional) constrained decoding for `ask` output; not needed for the facts themselves.

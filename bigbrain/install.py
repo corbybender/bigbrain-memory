@@ -74,6 +74,17 @@ archive_max_bytes: {archive_max_bytes}
 # source:
 #   max_file_bytes: 524288
 #   exclude: [dist, build, generated, coverage, vendor]
+
+# Knowledge search and `ask` derive facts from your code and documentation
+# (what each function does, its parameters, defaults and return type, plus
+# README/docs passages) into a disposable cache that is refreshed automatically.
+# No model is called to index. Meaning-based search needs the optional extra:
+#   pip install "bigbrain-memory[semantic]"
+# knowledge:
+#   docs: [README.md, "docs/**/*.md"]   # documentation to derive passages from
+#   skip_dirs: [tests, test, examples, benchmarks, migrations]   # replaces the default; code here never becomes a fact
+#   semantic: true                      # false = keyword search only
+#   gate_similarity: "auto"             # `ask` declines unrelated questions below this (0-1); null disables
 """
 
 GIT_PRE_COMMIT_HOOK = f"""#!/bin/sh

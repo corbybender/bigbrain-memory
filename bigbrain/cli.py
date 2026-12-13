@@ -8,9 +8,10 @@
     bigbrain compile             Reconcile log.md into memory/*.md and rebuild INDEX.md
     bigbrain status              Print engine state as JSON
     bigbrain serve-mcp           Run the MCP stdio server (for hosts with native tool-calling)
-    bigbrain knowledge-index     Rebuild derived facts (code signatures + doc passages)
-    bigbrain knowledge-search    Ranked facts: lexical + optional semantic (embeddings)
-    bigbrain ask                 Answer a question from memory + knowledge via the LLM CLI
+    bigbrain knowledge-index     Derive project facts into the disposable cache
+    bigbrain knowledge-search    Find project facts (keyword + optional semantic search)
+    bigbrain ask                 Answer from facts + memory via the configured LLM CLI
+    bigbrain knowledge-add       Import passages (JSON lines / Markdown / text) as facts
 """
 from __future__ import annotations
 
@@ -160,30 +161,62 @@ def _cmd_source(args: argparse.Namespace) -> int:
         return 1
 
 
+def _where(hit: dict) -> str:
+    where = str(hit.get("file") or hit.get("fq") or "")
+    if hit.get("line"):
+        where += f":{hit['line']}"
+    return where
+
+
 def _cmd_knowledge(args: argparse.Namespace) -> int:
+    """knowledge-index / knowledge-search / knowledge-add / ask."""
     from . import knowledge
+
     root = Path(args.path)
-    if args.command == "knowledge-index":
-        result = knowledge.index(root, rebuild=args.rebuild)
-        print(json.dumps(result, indent=2))
-        return 0
-    if args.command == "knowledge-search":
-        hits = knowledge.search(root, args.query, top_n=args.top, semantic=args.semantic)
-        if not hits:
-            print("[BigBrain] No knowledge facts found.")
-            return 0
-        for h in hits:
-            where = f"{h['file']}:{h['line']}" if h.get("file") else h.get("fq", "")
-            print(f"- [{h['kind']}] {h['text']}  ({where})")
-        return 0
+
+    def note(message: str) -> None:
+        print(f"[BigBrain] {message}", file=sys.stderr, flush=True)
+
     try:
-        from . import llm
-        answer = knowledge.ask(root, args.question, top_n=args.top, timeout=args.llm_timeout)
-    except llm.LLMError as e:
-        print(f"[BigBrain] Error: {e}", file=sys.stderr)
+        if args.command == "knowledge-index":
+            report = knowledge.index(root, rebuild=args.rebuild, progress=note)
+            print(json.dumps(report, indent=2))
+            if not report.get("semantic") and report.get("semantic_reason"):
+                note(report["semantic_reason"] + "; search is keyword-only. Install the "
+                     "semantic extra for meaning-based search: pip install 'bigbrain-memory[semantic]'")
+            return 0
+        if args.command == "knowledge-add":
+            report = knowledge.add_imports(root, args.file, field=args.field, name=args.name)
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "knowledge-search":
+            hits = knowledge.search(root, args.query, top_n=args.top, semantic=args.semantic, progress=note)
+            if args.json:
+                print(json.dumps(hits, indent=2, ensure_ascii=False))
+            elif not hits:
+                print("[BigBrain] No project facts matched.")
+            else:
+                for hit in hits:
+                    extra = f", similarity {hit['similarity']}" if "similarity" in hit else ""
+                    print(f"- [{hit['kind']}] ({_where(hit)}{extra}) {hit['text']}")
+            return 0
+        result = knowledge.ask(root, args.question, top_n=args.top, timeout=args.llm_timeout,
+                               gate=args.gate, progress=note)
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        elif result["status"] == "answered":
+            print(result["answer"].strip())
+            if result["sources"]:
+                print("\nSources:")
+                for source in result["sources"]:
+                    print(f"- {_where(source)}")
+        else:
+            reason = knowledge.NO_MATERIAL if result["status"] == "no_material" else knowledge.NOT_ABOUT_PROJECT
+            print(f"[BigBrain] {reason}")
+        return 0 if result["status"] == "answered" else 1
+    except (knowledge.KnowledgeError, core.LockError, OSError) as exc:
+        print(f"[BigBrain] Error: {exc}", file=sys.stderr)
         return 1
-    print(answer)
-    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -261,19 +294,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-lines", type=int, default=80)
     p.set_defaults(func=_cmd_source)
 
-    p = sub.add_parser("knowledge-index", help="Rebuild derived knowledge facts (code signatures + doc passages)")
-    p.add_argument("--rebuild", action="store_true", help="Discard and recompute facts and embeddings")
+    p = sub.add_parser("knowledge-index", help="Derive project facts (function cards, doc passages) into the disposable cache")
+    p.add_argument("--rebuild", action="store_true", help="Discard the knowledge cache and derive everything again")
     p.set_defaults(func=_cmd_knowledge)
-    p = sub.add_parser("knowledge-search", help="Ranked facts: lexical + optional semantic search")
+    p = sub.add_parser("knowledge-search", help="Find project facts by keyword, fused with semantic search when available")
     p.add_argument("query")
-    p.add_argument("--top", type=int, default=8)
+    p.add_argument("--top", type=int, default=8, help="Max facts to return")
     p.add_argument("--semantic", action=argparse.BooleanOptionalAction, default=True,
-                   help="Fuse embeddings with lexical search when available (default on)")
+                   help="Fuse embedding search with keyword search (default on; needs the semantic extra)")
+    p.add_argument("--json", action="store_true", help="Print the full result as JSON")
     p.set_defaults(func=_cmd_knowledge)
-    p = sub.add_parser("ask", help="Answer a question from memory + knowledge using the configured LLM CLI")
+    p = sub.add_parser("ask", help="Answer a question from this project's facts and memory through the configured LLM CLI")
     p.add_argument("question")
-    p.add_argument("--top", type=int, default=6, help="Max facts/memory snippets to include")
-    p.add_argument("--llm-timeout", type=int, default=120)
+    p.add_argument("--top", type=int, default=6, help="Max facts to put in front of the model")
+    p.add_argument("--gate", action=argparse.BooleanOptionalAction, default=True,
+                   help="Decline questions that name nothing of the project and match no fact closely (default on)")
+    p.add_argument("--llm-timeout", type=int, default=120, help="Seconds before the LLM call is abandoned")
+    p.add_argument("--json", action="store_true", help="Print answer, status, facts and memory as JSON")
+    p.set_defaults(func=_cmd_knowledge)
+    p = sub.add_parser("knowledge-add", help="Import a file of passages (JSON lines, Markdown, text) as searchable facts")
+    p.add_argument("file", help="File to import")
+    p.add_argument("--field", default="text", help="JSON property holding the passage text")
+    p.add_argument("--name", help="Name for the imported set (default: the file's name)")
     p.set_defaults(func=_cmd_knowledge)
 
     # Accept both `--path ROOT command` and `command --path ROOT`, including

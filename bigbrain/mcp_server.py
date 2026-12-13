@@ -84,17 +84,35 @@ def _call_tool(root: Path, name: str, arguments: Dict[str, Any]) -> Dict[str, An
                 return _text_result("No matches.")
             text = "\n".join(f"{h['file_id']} ({h['path']}:{h['line']}): {h['text']}" for h in hits)
             return _text_result(text)
-        if name in ("search_knowledge", "ask_knowledge"):
+        if name == "search_knowledge":
             from . import knowledge
-            if name == "search_knowledge":
-                hits = knowledge.search(root, arguments["query"], top_n=int(arguments.get("top_n", 8)),
-                                        semantic=bool(arguments.get("semantic", True)))
-                if not hits:
-                    return _text_result("No knowledge facts found.")
-                text = "\n".join(f"[{h['kind']}] {h['text']} ({h.get('file', h.get('fq', ''))}:{h.get('line', '')})"
-                                 for h in hits)
-                return _text_result(text)
-            return _text_result(knowledge.ask(root, arguments["question"], top_n=int(arguments.get("top_n", 6))))
+            hits = knowledge.search(root, arguments["query"], top_n=int(arguments.get("top_n", 8)),
+                                    semantic=bool(arguments.get("semantic", True)))
+            if not hits:
+                return _text_result("No project facts matched.")
+            lines = []
+            for hit in hits:
+                where = str(hit.get("file") or hit.get("fq") or "")
+                if hit.get("line"):
+                    where += f":{hit['line']}"
+                similarity = f", similarity {hit['similarity']}" if "similarity" in hit else ""
+                lines.append(f"- [{hit['kind']}] ({where}{similarity}) {hit['text']}")
+            return _text_result("\n".join(lines))
+        if name == "ask_knowledge":
+            from . import knowledge
+            result = knowledge.ask(root, arguments["question"], top_n=int(arguments.get("top_n", 6)),
+                                   gate=bool(arguments.get("gate", True)))
+            if result["status"] != "answered":
+                reason = (knowledge.NO_MATERIAL if result["status"] == "no_material"
+                          else knowledge.NOT_ABOUT_PROJECT)
+                return _text_result(reason)
+            lines = [result["answer"].strip()]
+            if result["sources"]:
+                lines.append("Sources:")
+                for source in result["sources"]:
+                    where = str(source.get("file") or "")
+                    lines.append(f"- {where}:{source['line']}" if source.get("line") else f"- {where}")
+            return _text_result("\n".join(lines))
         return _text_result(f"Unknown tool: {name}", is_error=True)
     except Exception as e:  # noqa: BLE001 - report to the model, don't crash the server
         return _text_result(f"BigBrain error: {e}", is_error=True)

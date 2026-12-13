@@ -3,7 +3,11 @@
 Deterministic, filesystem-first memory and context-management engine for LLM
 coding agents.
 
-Version 1.1 adds a local, rebuildable **source index** alongside the existing
+Version 1.2 adds **knowledge lobes**: derived, disposable facts about a project's
+own code and documentation (what each function does, its parameters, defaults and
+return type, plus documentation passages), searchable by keyword and by meaning,
+and answerable through a local model. Version 1.1 added the rebuildable **source
+index** alongside the existing
 Markdown memory. Agents can browse, search and read current source through
 either the CLI or MCP. Existing memory commands and formats are unchanged.
 
@@ -30,10 +34,10 @@ refresh it automatically. No enable flag, API key, scheduled task or watcher
 setup is required. The status report should show `complete: true` and an
 appropriate `indexed_files` count for the eligible files in your project.
 
-## Upgrade an existing project to 1.1.1
+## Upgrade an existing project to 1.2.0
 
 ```bash
-python -m pip install --upgrade "git+https://github.com/corbybender/bigbrain-memory.git"
+python -m pip install --upgrade "bigbrain-memory[semantic] @ git+https://github.com/corbybender/bigbrain-memory.git"
 cd /path/to/your/project
 bigbrain install --force
 bigbrain source-status
@@ -322,33 +326,50 @@ deterministic merge and a warning is printed — compile always succeeds.
 ### Knowledge lobes
 
 Beyond human-authored memory and the file/line source index, BigBrain derives a
-third layer: **facts** — short, fact-level units (function parameters, defaults,
-return types, and documentation passages) that answer "how does X work" and
-"what are the parameters of Y" questions about the project itself.
+third layer: **facts** — one card per function (what it does, its parameters,
+defaults and return type) and one passage per documentation bullet or table row —
+that answer "what does X do" and "what are the parameters/defaults of Y" questions
+about the project itself.
 
 ```bash
-bigbrain knowledge-index            # derive facts into .bigbrain/cache/knowledge.jsonl
-bigbrain knowledge-search "run a shell command"   # ranked facts (lexical + optional semantic)
-bigbrain ask "what is the default timeout"        # grounded answer via the LLM CLI
+bigbrain knowledge-search "what are the parameters of compile_memory"
+bigbrain knowledge-search "which setting limits one shell command" --top 5
+bigbrain ask "what is the default shell timeout"            # grounded answer via the LLM CLI
+bigbrain knowledge-add docs/my_notes.txt                    # import a document or chunk store
 ```
 
 - **Derived, not authored.** Facts are rebuilt from the working tree into a
-  gitignored `.bigbrain/cache/`, exactly like the source index. Memory stays
-  plain Markdown; nothing here writes to `memory/*.md`.
-- **Deterministic-first.** Fact extraction is parsing only (no model calls).
-  Search is always available as lexical (BM25) scoring.
-- **Opt-in semantic search.** `pip install sentence-transformers` enables
-  embedding search, fused with lexical search by reciprocal-rank. It is what
-  lets paraphrase questions ("which checker runs after a write?") match the
-  fact they mean ("fastest checker is ruff"). Without it, search degrades to
-  lexical and still works.
-- **`ask` is the only model call.** It retrieves facts + memory snippets and
-  pipes them to the LLM CLI from `.bigbrain/config.yml` (`llm_command`).
-  BigBrain never holds an API key; with no CLI configured, `ask` returns a
-  clear error.
+  gitignored `.bigbrain/cache/` and refreshed automatically on every call, so they
+  always describe the current code. Memory stays plain Markdown; nothing here
+  writes to `memory/*.md`. No Git required, and the source index's privacy and
+  exclusion rules apply, so `.env`, keys, virtualenvs and configured excludes
+  never become facts.
+- **Deterministic first.** Extraction is parsing only (no model calls). Keyword
+  (BM25) search always works with no extra dependencies.
+- **Opt-in semantic search.** `pip install "bigbrain-memory[semantic]"` fuses an
+  embedding model's ranking with the keyword ranking, which is what lets a question
+  phrased in different words than the docs still find its fact. Results carry a
+  `similarity` (0–1); below about 0.7 the project probably does not contain the
+  answer. On the Wells project this holds measured parity with a purpose-built
+  retrieval pipeline (README answer in top-5: 85% with, 80% keyword-only).
+- **`ask` is the only model call.** It retrieves facts and memory, puts them in
+  front of the model named by `llm_command` in `.bigbrain/config.yml`, and cites
+  its sources. It declines a question that names nothing of the project and is not
+  close to any fact (add `--no-gate` to force), and BigBrain itself never holds an
+  API key.
 
-The MCP server exposes `search_knowledge` and `ask_knowledge` for hosts with
-native tool-calling.
+Configure it in `.bigbrain/config.yml`:
+
+```yaml
+knowledge:
+  docs: [README.md, "docs/**/*.md"]     # documentation to derive passages from
+  skip_dirs: [tests, test, examples, benchmarks, migrations]
+  semantic: true                        # false = keyword search only
+  gate_similarity: "auto"               # `ask` decline threshold (0-1); null disables
+```
+
+The MCP server exposes `search_knowledge` and `ask_knowledge` for hosts with native
+tool-calling.
 
 ### Archive rotation
 
