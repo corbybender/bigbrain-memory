@@ -8,3 +8,6 @@ venv/
 
 # BigBrain runtime state is per-project; don't ship this repo's own test state
 .bigbrain/.lock
+
+# Derived knowledge + source caches are disposable, never committed
+.bigbrain/cache/
