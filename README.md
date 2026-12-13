@@ -38,11 +38,15 @@ appropriate `indexed_files` count for the eligible files in your project.
 ## Upgrade an existing project to 1.2.0
 
 ```bash
-python -m pip install --upgrade "bigbrain-memory[semantic] @ git+https://github.com/corbybender/bigbrain-memory.git"
+python -m pip install --upgrade "bigbrain-memory @ git+https://github.com/corbybender/bigbrain-memory.git"
 cd /path/to/your/project
 bigbrain install --force
 bigbrain source-status
 ```
+
+To add meaning-based search, install the semantic extra — see "Installing the
+semantic extra" below for the size and the CPU-only command (default is a ~4.4 GB
+CUDA install; the lean path is ~300 MB).
 
 Use the Python environment that supplies your `bigbrain` command. Repeat
 `bigbrain install --force` in each existing project to refresh its agent
@@ -357,6 +361,31 @@ bigbrain knowledge-add docs/my_notes.txt                    # import a document 
   `similarity` (0–1); below about 0.7 the project probably does not contain the
   answer. On the Wells project this holds measured parity with a purpose-built
   retrieval pipeline (README answer in top-5: 85% with, 80% keyword-only).
+  **Read the section below before installing it** — the default pulls a large CUDA
+  stack you almost certainly do not need.
+
+### Installing the semantic extra (optional, and how big it really is)
+
+Semantic search is a quality boost, not a requirement: keyword search always works
+and `ask` still works without it. The extra's only heavy dependency is PyTorch, and
+the embedding model (`bge-small-en-v1.5`, about 130 MB, downloaded on first use) runs
+on CPU — **the GPU is never needed for this.**
+
+```bash
+# The default installs PyTorch's CUDA build (~4.4 GB of torch + NVIDIA runtime
+# libraries). You do NOT need this just to embed text.
+python3 -m pip install "bigbrain-memory[semantic]"
+
+# The lean install is ~300 MB total: CPU-only PyTorch, then the extra.
+python3 -m pip install -U torch --index-url https://download.pytorch.org/whl/cpu
+python3 -m pip install "bigbrain-memory[semantic]"
+```
+
+Size of the pieces (measured): `sentence-transformers` + `transformers` + `tokenizers`
++ `numpy` ≈ 100 MB; PyTorch CPU ≈ 200 MB; PyTorch CUDA build ≈ 1.2 GB + ~3.2 GB of
+NVIDIA runtime libraries. After installing, `bigbrain knowledge-search` fuses keyword
+and meaning automatically; results show a `similarity` (0–1). Set `knowledge.semantic:
+false` in `.bigbrain/config.yml` to go back to keyword-only without uninstalling.
 - **`ask` is the only model call.** It retrieves facts and memory, puts them in
   front of the model named by `llm_command` in `.bigbrain/config.yml`, and cites
   its sources. It declines a question that names nothing of the project and is not
