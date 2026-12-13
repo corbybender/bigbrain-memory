@@ -280,6 +280,9 @@ bigbrain source-files            # browse eligible source inventory (paginated)
 bigbrain source-search "query"   # reconcile and search current source/docs
 bigbrain source-read <path>      # reconcile and read bounded source lines
 bigbrain source-refresh --rebuild # recover/rebuild disposable source cache only
+bigbrain knowledge-index         # derive project facts (signatures, defaults, docs) into the cache
+bigbrain knowledge-search "query" # ranked facts: lexical + optional semantic search
+bigbrain ask "question"           # answer from facts + memory via the configured LLM CLI
 bigbrain doctor [--fix]           # validate .bigbrain/ (stale locks, bad frontmatter, stale index); repair with --fix
 bigbrain log --type DECISION --target decisions \
   --summary "Chose SQLite for log indexing" \
@@ -315,6 +318,37 @@ newer entry — matching the reconciliation behavior in the original design
 returns output that doesn't parse as a valid memory file (frontmatter with an
 `id` + non-empty body), that *one file* silently falls back to the
 deterministic merge and a warning is printed — compile always succeeds.
+
+### Knowledge lobes
+
+Beyond human-authored memory and the file/line source index, BigBrain derives a
+third layer: **facts** — short, fact-level units (function parameters, defaults,
+return types, and documentation passages) that answer "how does X work" and
+"what are the parameters of Y" questions about the project itself.
+
+```bash
+bigbrain knowledge-index            # derive facts into .bigbrain/cache/knowledge.jsonl
+bigbrain knowledge-search "run a shell command"   # ranked facts (lexical + optional semantic)
+bigbrain ask "what is the default timeout"        # grounded answer via the LLM CLI
+```
+
+- **Derived, not authored.** Facts are rebuilt from the working tree into a
+  gitignored `.bigbrain/cache/`, exactly like the source index. Memory stays
+  plain Markdown; nothing here writes to `memory/*.md`.
+- **Deterministic-first.** Fact extraction is parsing only (no model calls).
+  Search is always available as lexical (BM25) scoring.
+- **Opt-in semantic search.** `pip install sentence-transformers` enables
+  embedding search, fused with lexical search by reciprocal-rank. It is what
+  lets paraphrase questions ("which checker runs after a write?") match the
+  fact they mean ("fastest checker is ruff"). Without it, search degrades to
+  lexical and still works.
+- **`ask` is the only model call.** It retrieves facts + memory snippets and
+  pipes them to the LLM CLI from `.bigbrain/config.yml` (`llm_command`).
+  BigBrain never holds an API key; with no CLI configured, `ask` returns a
+  clear error.
+
+The MCP server exposes `search_knowledge` and `ask_knowledge` for hosts with
+native tool-calling.
 
 ### Archive rotation
 

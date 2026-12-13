@@ -143,6 +143,15 @@ TOOLS.extend([
          "path": {"type": "string"},
          "start_line": {"type": "integer", "minimum": 1, "maximum": 10000000, "default": 1},
          "max_lines": {"type": "integer", "minimum": 1, "maximum": 200, "default": 80}}, "required": ["path"]}},
+    {"name": "search_knowledge", "description": "Ranked retrieval over derived project facts (function signatures, defaults, return types, documentation passages). Fuses lexical search with optional semantic embeddings when sentence-transformers is installed. Facts are derived from the working tree into .bigbrain/cache/ and are disposable. Use for 'how does X work / what are the params of Y' questions about the code itself.",
+     "parameters": {"type": "object", "properties": {
+         "query": {"type": "string", "minLength": 1, "maxLength": 2000},
+         "top_n": {"type": "integer", "minimum": 1, "maximum": 50, "default": 8},
+         "semantic": {"type": "boolean", "default": True}}, "required": ["query"]}},
+    {"name": "ask_knowledge", "description": "Answer a question grounded in the project's facts and memory, using the configured LLM CLI (see .bigbrain/config.yml llm_command). Returns an error if no LLM CLI is configured; BigBrain itself holds no API key.",
+     "parameters": {"type": "object", "properties": {
+         "question": {"type": "string", "minLength": 1},
+         "top_n": {"type": "integer", "minimum": 1, "maximum": 20, "default": 6}}, "required": ["question"]}},
 ])
 
 
@@ -167,6 +176,8 @@ the optional source index is a disposable local cache.
 | Find a file by exact word/phrase | `{cli_name} grep <term>` |
 | Find a file by rough description (unknown wording) | `{cli_name} search <query>` |
 | Search current source and docs | `{cli_name} source-search "query"` |
+| Rebuild/query derived project facts (signatures, defaults, docs) | `{cli_name} knowledge-index [--rebuild]` / `{cli_name} knowledge-search "query"` |
+| Answer a question from facts + memory via the local model | `{cli_name} ask "question"` |
 | Browse indexed source files | `{cli_name} source-files --prefix <directory/>` |
 | Read bounded source lines | `{cli_name} source-read <relative-path> --start-line 1 --max-lines 80` |
 | Check source scope, errors and freshness | `{cli_name} source-status` |
@@ -187,5 +198,6 @@ Rules:
 - Log non-trivial decisions, architecture changes, and task-state updates as they happen, not in a batch at the end.
 - `{cli_name} compile` alone is deterministic and needs no API key/model access — it's always safe to run. `--llm` is an opt-in upgrade that asks a configured LLM CLI (see `.bigbrain/config.yml`) to properly merge/dedupe each file instead of appending; it never loses data, since any file where the LLM call fails or looks malformed is compiled deterministically instead.
 - A git pre-commit hook and (for Claude Code) SessionStart/SessionEnd/PreCompact hooks already call `{cli_name} index`/`{cli_name} compile` automatically — you generally don't need to remember to compile yourself, but do it explicitly after a big milestone.
-- If a host-native BigBrain MCP tool (`read_index`, `read_memory_file`, `append_transaction_log`, `compile_memory`, `search_memory`, `grep_memory`) is available, prefer it over the shell commands above — they are equivalent.
+- If a host-native BigBrain MCP tool (`read_index`, `read_memory_file`, `append_transaction_log`, `compile_memory`, `search_memory`, `grep_memory`, `search_knowledge`, `ask_knowledge`) is available, prefer it over the shell commands above — they are equivalent.
+- Knowledge facts (`knowledge-index` / `search_knowledge`) are derived from the working tree into a disposable `.bigbrain/cache/` and answer "what does X do / what are the params of Y" questions about the code and docs. Semantic search needs `pip install sentence-transformers`; without it, lexical search still works. `ask` needs a local model CLI configured in `.bigbrain/config.yml` (`llm_command`).
 <!-- END BIGBRAIN -->"""

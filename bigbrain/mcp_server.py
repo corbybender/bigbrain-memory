@@ -84,6 +84,17 @@ def _call_tool(root: Path, name: str, arguments: Dict[str, Any]) -> Dict[str, An
                 return _text_result("No matches.")
             text = "\n".join(f"{h['file_id']} ({h['path']}:{h['line']}): {h['text']}" for h in hits)
             return _text_result(text)
+        if name in ("search_knowledge", "ask_knowledge"):
+            from . import knowledge
+            if name == "search_knowledge":
+                hits = knowledge.search(root, arguments["query"], top_n=int(arguments.get("top_n", 8)),
+                                        semantic=bool(arguments.get("semantic", True)))
+                if not hits:
+                    return _text_result("No knowledge facts found.")
+                text = "\n".join(f"[{h['kind']}] {h['text']} ({h.get('file', h.get('fq', ''))}:{h.get('line', '')})"
+                                 for h in hits)
+                return _text_result(text)
+            return _text_result(knowledge.ask(root, arguments["question"], top_n=int(arguments.get("top_n", 6))))
         return _text_result(f"Unknown tool: {name}", is_error=True)
     except Exception as e:  # noqa: BLE001 - report to the model, don't crash the server
         return _text_result(f"BigBrain error: {e}", is_error=True)

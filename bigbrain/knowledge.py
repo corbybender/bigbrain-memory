@@ -138,6 +138,25 @@ def _fact_line(f: Dict[str, Any]) -> str:
     return f["text"] + " " + f["answer"] + "."
 
 
+def identifiers(root: Optional[Path] = None) -> List[str]:
+    """The project's own names, for a model-free 'is this about the project?' gate.
+
+    Derived from fact qualified names (module and function parts long or
+    distinct enough to be project-specific) plus the repo directory name. A
+    request that names none of these is very unlikely to be about this project.
+    """
+    root = core.paths(root).root
+    facts = _load_facts(root)
+    ids = {root.name.lower()} if root.name else set()
+    for f in facts:
+        if f.get("kind") == "passage":
+            continue
+        for part in f.get("fq", "").split(".")[:-1]:
+            if len(part) >= 4 and ("_" in part or re.search(r"[A-Z0-9]", part) or len(part) >= 7):
+                ids.add(part.lower())
+    return sorted(ids)
+
+
 def extract(root: Optional[Path] = None, doc_globs=None) -> List[Dict[str, Any]]:
     """All derived facts: code facts plus documentation passages."""
     root = core.paths(root).root

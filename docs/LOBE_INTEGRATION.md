@@ -69,34 +69,31 @@ Two new things, neither touching the memory store:
 
 ## 5. Current status (what is done / verified)
 
-- [x] `bigbrain/knowledge.py` written and `python3 -m py_compile` clean.
-- [x] `knowledge-index` works: extracted 159 facts from the BigBrain repo itself
-  (deterministic path, no embeddings installed in system Python).
+- [x] `bigbrain/knowledge.py` written and compiling.
+- [x] `knowledge-index` works (176 facts from the BigBrain repo, deterministic path).
 - [x] `knowledge-search` returns ranked facts.
-- [x] `ask` returns a clean `[BigBrain] Error: ...` when the LLM CLI fails.
-- [ ] **Not yet run end-to-end with embeddings.** `sentence-transformers` is installed only
-  in `~/sparky/.venv`, not the system Python. To enable semantic search: `pip install
-  sentence-transformers`, then `knowledge-index --rebuild` and confirm `embeddings: true`.
-- [ ] **No tests added.** There are existing tests in `tests/` (`test_core.py`,
-  `test_source.py`); a `tests/test_knowledge.py` should cover: extract on a tiny fixture
-  repo, index→search round-trip, deterministic fallback, cache gitignore.
-- [ ] **The router is not wired in.** The identifier rule from Sparky (section 2) is not yet
-  in BigBrain. It belongs either as a `knowledge-search --router` gate or inside `ask`.
+- [x] `ask` returns a clean error when the LLM CLI fails.
+- [x] `tests/test_knowledge.py` — 5 tests, all passing (extraction, doc passages,
+  index→search round-trip, deterministic fallback, ask-requires-llm).
+- [x] Semantic path verified end-to-end under a venv with `sentence-transformers`:
+  `index` reports `embeddings: True` and a paraphrase query returns the right facts.
+- [x] MCP tools `search_knowledge` and `ask_knowledge` added and smoke-tested.
+- [x] `knowledge.identifiers()` added (the model-free router primitive).
+- [x] README "Knowledge lobes" section added; command table updated.
+- [ ] **Router not yet *wired* into `ask`.** `identifiers()` exists; the gate
+  ("answer only if the question names a project identifier") is not yet applied.
 
 ## 6. Remaining work (ordered)
 
-1. **Add `tests/test_knowledge.py`.** Highest priority for trust. Use a tiny temp repo with
-   one typed function and a small README; assert fact kinds and a search hit.
-2. **Enable + verify semantic search** in an environment with `sentence-transformers`
-   installed (or `BIGBRAIN_EMBED_MODEL` pointed at a local model). Confirm `embeddings: true`
-   and that a paraphrase query ("which checker runs after a write?") returns the ruff fact.
-3. **Wire the identifier router** (optional but recommended): expose the project's own
-   identifiers from facts and add a `--router`/gate flag to `ask` so it answers only when
-   the question is in-domain.
-4. **Expose knowledge through MCP** (`bigbrain/mcp_server.py`): add `knowledge_search` and
-   `knowledge_ask` tools so hosts with native tool-calling get the lobe for free.
-5. **Docs**: add a "Knowledge lobes" section to `README.md` (the three commands, what they
-   do, the "embedding is opt-in" note).
+1. **Wire the identifier router** into `ask` (and/or a `knowledge-search --require-id`
+   flag): use `knowledge.identifiers()` to decide in-domain vs. out-of-domain, so `ask`
+   can answer "not about this project" instead of hallucinating. (Primitive exists.)
+2. **Packaging/deps.** Decide whether `sentence-transformers` becomes an optional extra
+   (e.g. `pip install bigbrain-memory[semantic]`) vs. a documented manual install.
+   Currently it is documented as a manual install only.
+3. **Release.** Bump version in `pyproject.toml`, tag, and let the existing PyPI
+   trusted-publish workflow ship it.
+4. (Nice-to-have) Evaluate `ask` quality on a real repo and add the number to the README.
 
 ## 7. How to verify the whole thing, fresh
 
