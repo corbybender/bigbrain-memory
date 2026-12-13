@@ -273,9 +273,21 @@ def install(root: Path, force: bool = False) -> InstallReport:
     _wire_git_pre_commit(root, force, report)
     _wire_claude_hooks(root, force, report)
 
+    # Knowledge lobes are automatic: derive the project's facts now (function cards and
+    # documentation passages) so an agent can start asking about the code immediately.
+    # Search and ask re-derive on their own, so this is only a warm-up and never fails install.
+    try:
+        from . import knowledge
+        facts = knowledge.index(root, progress=lambda message: report.add(f"[BigBrain] {message}"))
+        report.add(f"[+] Derived {facts['facts']} knowledge facts from {facts['files']} file(s)"
+                   f"{' (semantic search on)' if facts.get('semantic') else ''}")
+    except Exception as exc:  # noqa: BLE001 - knowledge is additive; never block install
+        report.add(f"[!] Knowledge index skipped: {exc}")
+
     report.add("")
     report.add("BigBrain is installed. Any AI agent that can run shell commands can now use it via")
-    report.add("`bigbrain index`, `bigbrain read <id>`, `bigbrain log ...`, `bigbrain compile`.")
+    report.add("`bigbrain index`, `bigbrain read <id>`, `bigbrain log ...`, `bigbrain compile`,")
+    report.add("`bigbrain knowledge-search` / `bigbrain ask` (project facts, derived automatically).")
     report.add("Agents with native MCP support will additionally see it as a proper tool.")
     report.add("Auto-compile is wired: git pre-commit (if this is a git repo) and, for Claude Code,")
     report.add("SessionStart/SessionEnd/PreCompact hooks in .claude/settings.json.")

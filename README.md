@@ -25,6 +25,7 @@ python -m pip install "git+https://github.com/corbybender/bigbrain-memory.git"
 cd /path/to/your/project
 bigbrain install
 bigbrain source-status
+bigbrain knowledge-search "which function runs a sandboxed command"   # already derived by install
 ```
 
 Run these commands in the project you want BigBrain to understand. Memory
@@ -338,6 +339,10 @@ bigbrain ask "what is the default shell timeout"            # grounded answer vi
 bigbrain knowledge-add docs/my_notes.txt                    # import a document or chunk store
 ```
 
+- **Automatic.** `bigbrain install` derives the facts once; `knowledge-search`,
+  `ask` and the MCP tools re-derive on every call; and `source-refresh` /
+  `refresh_source_index` refresh them too. There is no separate index step, watcher or
+  daemon to set up — indexing a repo builds memory, source and knowledge together.
 - **Derived, not authored.** Facts are rebuilt from the working tree into a
   gitignored `.bigbrain/cache/` and refreshed automatically on every call, so they
   always describe the current code. Memory stays plain Markdown; nothing here

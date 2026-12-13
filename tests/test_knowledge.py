@@ -14,7 +14,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from bigbrain import cli, core, knowledge  # noqa: E402
+from bigbrain import cli, core, install, knowledge  # noqa: E402
 
 try:
     import numpy as np
@@ -513,6 +513,41 @@ class CliTests(KnowledgeCase):
         self.assertEqual((code, out), (1, ""))
         code, out = self.run_cli("knowledge-add", str(self.root / "missing.jsonl"))
         self.assertEqual((code, out), (1, ""))
+
+
+class AutomaticTests(unittest.TestCase):
+    """The lobe must be automatic: install derives it, and re-indexing a repo refreshes it."""
+
+    def git(self, root):
+        for args in (["init", "-q"], ["config", "user.email", "t@e.invalid"], ["config", "user.name", "T"]):
+            subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+    def test_install_derives_knowledge_without_any_extra_command(self):
+        with tempfile.TemporaryDirectory(prefix="bbauto_") as directory:
+            root = Path(directory)
+            (root / "app.py").write_text('def run(command: str, timeout: int = 30) -> str:\n    """Run it."""\n    return command\n', encoding="utf-8")
+            report = install.install(root)
+            self.assertTrue(any("knowledge facts" in line for line in report.lines), report.lines)
+            cache = root / ".bigbrain" / "cache"
+            self.assertTrue((cache / knowledge.FACTS_FILE).exists())
+            self.assertTrue(any("Parameters: command, timeout=30" in hit["text"]
+                                for hit in knowledge.search(root, "run command", top_n=2)))
+
+    def test_source_refresh_also_refreshes_knowledge(self):
+        with tempfile.TemporaryDirectory(prefix="bbauto_") as directory:
+            root = Path(directory)
+            self.git(root)
+            source_code = 'def run(command: str, timeout: int = 30) -> str:\n    """Run a shell command inside the sandbox."""\n    return command\n'
+            (root / "app.py").write_text(source_code, encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(["source-refresh", "--path", str(root)])
+            self.assertEqual(code, 0)
+            payload = json.loads(out.getvalue())
+            self.assertIn("knowledge", payload)
+            self.assertEqual(payload["knowledge"]["facts"], 4)          # params + default + return + doc
+            (root / "app.py").write_text(source_code.replace("timeout: int = 30", "timeout: int = 45"), encoding="utf-8")
+            self.assertTrue(any("timeout=45" in hit["text"] for hit in knowledge.search(root, "run command", top_n=2)))
 
 
 class McpTests(KnowledgeCase):

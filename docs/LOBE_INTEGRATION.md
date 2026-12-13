@@ -121,6 +121,7 @@ The identifier rule alone passes 94.8% in-domain and 0.6/0.2/7.9/1.5% off-domain
   and MCP over stdio.
 - `benchmarks/knowledge_retrieval.py` — deterministic retrieval smoke benchmark.
 - CI runs the new test module and benchmark on Ubuntu and Windows, Python 3.9 and 3.13.
+- Automatic: `bigbrain install` derives facts up front; `knowledge-search`/`ask` and the MCP tools re-derive on every call; `source-refresh`/`refresh_source_index` refresh knowledge too. The boot prompt tells agents the facts already exist. No separate enable step.
 - MCP tools `search_knowledge` and `ask_knowledge`; CLI `knowledge-index`,
   `knowledge-search`, `ask`, `knowledge-add`; config under `knowledge:` in
   `.bigbrain/config.yml`; `[semantic]` extra in `pyproject.toml`; version 1.2.0.

@@ -43,6 +43,9 @@ def _call_tool(root: Path, name: str, arguments: Dict[str, Any]) -> Dict[str, An
                 if type(rebuild) is not bool:
                     raise ValueError("rebuild must be a boolean")
                 result = source.refresh(root, rebuild=rebuild)
+            if name in ("source_status", "refresh_source_index"):
+                from . import knowledge
+                result["knowledge"] = knowledge.index(root, semantic=False)
             elif name == "search_source":
                 result = source.search(root, arguments["query"], arguments.get("top_n", 8))
             elif name == "list_source_files":

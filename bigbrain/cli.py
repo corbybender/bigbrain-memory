@@ -143,6 +143,13 @@ def _cmd_source(args: argparse.Namespace) -> int:
             result = source.refresh(root, rebuild=args.rebuild, progress=progress)
         elif args.command == "source-status":
             result = source.status(root, progress=progress)
+        if args.command in ("source-refresh", "source-status"):
+            # Indexing a repo refreshes its knowledge facts too, so "index the repo" means both.
+            try:
+                from . import knowledge
+                result["knowledge"] = knowledge.index(root, semantic=False, progress=progress)
+            except (knowledge.KnowledgeError, core.LockError, OSError) as exc:
+                result["knowledge"] = {"error": str(exc)}
         elif args.command == "source-search":
             result = source.search(root, args.query, top_n=args.top, progress=progress)
         elif args.command == "source-files":

@@ -122,6 +122,13 @@ Below is the catalog of project memory (.bigbrain/INDEX.md).
 If you require deep context on a domain, read the relevant memory file before assuming project structure or past decisions.
 Log every non-trivial decision, architectural change, or task update to the transaction log.
 Periodically (or at natural milestones / session end) trigger compilation so the log is reconciled into memory files and INDEX.md is rebuilt.
+
+Project knowledge is already derived for you: BigBrain automatically builds facts about
+this codebase (what each function/class does, its parameters, defaults and return type,
+plus documentation passages) on install and keeps them current on every knowledge call.
+Answer questions about the code with search_knowledge / `bigbrain knowledge-search`, and
+ask_knowledge / `bigbrain ask` for a grounded answer; do not reconstruct signatures or
+defaults from memory.
 """
 
 TOOLS.extend([
@@ -206,7 +213,7 @@ Rules:
 - `{cli_name} compile` alone is deterministic and needs no API key/model access — it's always safe to run. `--llm` is an opt-in upgrade that asks a configured LLM CLI (see `.bigbrain/config.yml`) to properly merge/dedupe each file instead of appending; it never loses data, since any file where the LLM call fails or looks malformed is compiled deterministically instead.
 - A git pre-commit hook and (for Claude Code) SessionStart/SessionEnd/PreCompact hooks already call `{cli_name} index`/`{cli_name} compile` automatically — you generally don't need to remember to compile yourself, but do it explicitly after a big milestone.
 - If a host-native BigBrain MCP tool (`read_index`, `read_memory_file`, `append_transaction_log`, `compile_memory`, `search_memory`, `grep_memory`, `search_knowledge`, `ask_knowledge`) is available, prefer it over the shell commands above — they are equivalent.
-- Knowledge facts (`knowledge-search` / `search_knowledge`) are derived from the working tree into a disposable `.bigbrain/cache/` and refreshed automatically on every call, so they always describe the current code. Use them for "what does X do", "what are the parameters/defaults of Y" and documented settings; use the memory tools for decisions and intent, and answer general programming questions yourself. Results carry a `similarity` (0-1); below about 0.7 the project probably does not contain the answer.
+- Knowledge facts are automatic: `bigbrain install` derives them once, and `knowledge-search` / `ask` (or the MCP `search_knowledge` / `ask_knowledge` tools) keep them current on every call -- no enable step, watcher or manual index command is required. They describe the current code (what each function/class does, its parameters, defaults and return type, plus documented settings). Use them for "what does X do", "what are the parameters/defaults of Y" and documented settings; use the memory tools for decisions and intent, and answer general programming questions yourself. Results carry a `similarity` (0-1); below about 0.7 the project probably does not contain the answer.
 - Prefer `ask_knowledge` / `{cli_name} ask` when you need an answer rather than raw facts: it puts the facts in front of the local model named by `llm_command` in `.bigbrain/config.yml` and cites its sources. It declines questions that are not about this project (pass `gate=false` to force an answer) and needs no API key.
 - Meaning-based (semantic) search needs the optional extra: `pip install "bigbrain-memory[semantic]"`. Without it, search is keyword-only and still works. To add notes or an existing document chunk store as facts: `{cli_name} knowledge-add <file>`.
 <!-- END BIGBRAIN -->"""
